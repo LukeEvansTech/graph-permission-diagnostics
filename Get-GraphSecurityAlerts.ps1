@@ -84,7 +84,7 @@ function Get-GraphPages {
     return ,$items
 }
 
-$since = (Get-Date).ToUniversalTime().AddDays(-$Days).ToString('yyyy-MM-ddTHH:mm:ssZ')
+$since = (Get-Date).ToUniversalTime().AddDays(-$Days).ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)
 $filter = "createdDateTime ge $since"
 if ($Severity) {
     $sevParts = @($Severity | ForEach-Object { "severity eq '{0}'" -f $_ })

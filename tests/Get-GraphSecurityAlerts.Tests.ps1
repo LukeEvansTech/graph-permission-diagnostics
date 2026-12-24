@@ -57,6 +57,23 @@ Describe 'Get-GraphSecurityAlerts' {
             }
         }
 
+        It 'writes the date the way Graph reads it, whatever the regional format' {
+            Mock Invoke-MgGraphRequest { @{ value = @() } }
+            $before = [cultureinfo]::CurrentCulture
+            try {
+                # Danish writes 14.30.00 and Thai counts years from another era.
+                foreach ($name in 'da-DK', 'th-TH') {
+                    [cultureinfo]::CurrentCulture = $name
+                    $null = Invoke-AlertScript
+                }
+            }
+            finally { [cultureinfo]::CurrentCulture = $before }
+
+            Should -Invoke Invoke-MgGraphRequest -Times 2 -Exactly -ParameterFilter {
+                $Uri -match 'createdDateTime ge 20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ&'
+            }
+        }
+
         It 'never asks for more than 100 in one page' {
             Mock Invoke-MgGraphRequest { @{ value = @() } }
             $null = Invoke-AlertScript @{ Top = 500 }
