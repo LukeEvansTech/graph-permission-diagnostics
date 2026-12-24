@@ -60,7 +60,8 @@ if (-not $ctx) {
 }
 $scopes = @()
 if ($ctx.Scopes) { $scopes = @($ctx.Scopes) }
-if (-not ($scopes -contains 'SecurityAlert.Read.All' -or $scopes -contains 'SecurityAlert.ReadWrite.All')) {
+$hasAlertScope = $scopes -contains 'SecurityAlert.Read.All' -or $scopes -contains 'SecurityAlert.ReadWrite.All'
+if (-not $hasAlertScope) {
     Write-Warning 'SecurityAlert.Read.All is not in your token - the alerts call will likely 403. Reconnect with: Connect-MgGraph -Scopes "SecurityAlert.Read.All"'
 }
 
@@ -101,6 +102,9 @@ try {
 catch {
     $msg = $_.Exception.Message
     if ($msg -match '403|Forbidden') {
+        if (-not $hasAlertScope) {
+            Write-Error ('Graph returned 403 and SecurityAlert.Read.All is not in your token. Reconnect with: Connect-MgGraph -Scopes "SecurityAlert.Read.All". Detail: {0}' -f $msg)
+        }
         Write-Error ("Graph returned 403. Your token has the scope, so this is a ROLE problem: activate Global Reader / Security Reader in PIM (Entra ID > Privileged Identity Management > My roles), wait a minute, then Disconnect-MgGraph, Connect-MgGraph and retry. Detail: {0}" -f $msg)
     }
     throw

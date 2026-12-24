@@ -144,6 +144,13 @@ Describe 'Get-GraphSecurityAlerts' {
             { Invoke-AlertScript } | Should -Throw '*this is a ROLE problem*'
         }
 
+        It 'asks for the scope when it is not in the token' {
+            Mock Get-MgContext { [pscustomobject]@{ Scopes = @('User.Read') } }
+            Mock Invoke-MgGraphRequest { throw '403 (Forbidden)' }
+
+            { Invoke-AlertScript } | Should -Throw 'Graph returned 403 and SecurityAlert.Read.All is not in your token*'
+        }
+
         It 'passes any other error through' {
             Mock Invoke-MgGraphRequest { throw 'name resolution failed' }
 
