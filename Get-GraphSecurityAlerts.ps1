@@ -37,6 +37,7 @@
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Coloured output for the person running it')]
 param(
     [ValidateRange(1, 365)]
     [int]$Days = 7,
@@ -65,7 +66,7 @@ if (-not $hasAlertScope) {
     Write-Warning 'SecurityAlert.Read.All is not in your token - the alerts call will likely 403. Reconnect with: Connect-MgGraph -Scopes "SecurityAlert.Read.All"'
 }
 
-function Get-GraphPages {
+function Get-GraphPage {
     # Follows @odata.nextLink until $Max items are collected.
     param([string]$Uri, [int]$Max)
     $items = New-Object System.Collections.ArrayList
@@ -97,7 +98,7 @@ $alertsUri = "/v1.0/security/alerts_v2?`$filter=$filter&`$orderby=createdDateTim
 Write-Host ('Fetching alerts since {0} (max {1})...' -f $since, $Top) -ForegroundColor Cyan
 $alerts = @()
 try {
-    $alerts = Get-GraphPages -Uri $alertsUri -Max $Top
+    $alerts = Get-GraphPage -Uri $alertsUri -Max $Top
 }
 catch {
     $msg = $_.Exception.Message
@@ -146,7 +147,7 @@ if ($IncludeIncidents) {
     $incUri = "/v1.0/security/incidents?`$filter=createdDateTime ge $since&`$orderby=createdDateTime desc&`$top=$pageSize"
     Write-Host ''
     Write-Host ('Fetching incidents since {0}...' -f $since) -ForegroundColor Cyan
-    $incidents = Get-GraphPages -Uri $incUri -Max $Top
+    $incidents = Get-GraphPage -Uri $incUri -Max $Top
     if ($incidents.Count -eq 0) {
         Write-Host ('No incidents in the last {0} day(s).' -f $Days) -ForegroundColor Green
     }
