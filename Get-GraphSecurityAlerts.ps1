@@ -37,6 +37,7 @@
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Coloured output for the person running it')]
 param(
     [ValidateRange(1, 365)]
     [int]$Days = 7,
@@ -60,11 +61,12 @@ if (-not $ctx) {
 }
 $scopes = @()
 if ($ctx.Scopes) { $scopes = @($ctx.Scopes) }
-if (-not ($scopes -contains 'SecurityAlert.Read.All' -or $scopes -contains 'SecurityAlert.ReadWrite.All')) {
+$hasAlertScope = $scopes -contains 'SecurityAlert.Read.All' -or $scopes -contains 'SecurityAlert.ReadWrite.All'
+if (-not $hasAlertScope) {
     Write-Warning 'SecurityAlert.Read.All is not in your token - the alerts call will likely 403. Reconnect with: Connect-MgGraph -Scopes "SecurityAlert.Read.All"'
 }
 
-function Get-GraphPages {
+function Get-GraphPage {
     # Follows @odata.nextLink until $Max items are collected.
     param([string]$Uri, [int]$Max)
     $items = New-Object System.Collections.ArrayList
@@ -83,7 +85,7 @@ function Get-GraphPages {
     return ,$items
 }
 
-$since = (Get-Date).ToUniversalTime().AddDays(-$Days).ToString('yyyy-MM-ddTHH:mm:ssZ')
+$since = (Get-Date).ToUniversalTime().AddDays(-$Days).ToString('yyyy-MM-ddTHH:mm:ssZ', [cultureinfo]::InvariantCulture)
 $filter = "createdDateTime ge $since"
 if ($Severity) {
     $sevParts = @($Severity | ForEach-Object { "severity eq '{0}'" -f $_ })
@@ -96,11 +98,14 @@ $alertsUri = "/v1.0/security/alerts_v2?`$filter=$filter&`$orderby=createdDateTim
 Write-Host ('Fetching alerts since {0} (max {1})...' -f $since, $Top) -ForegroundColor Cyan
 $alerts = @()
 try {
-    $alerts = Get-GraphPages -Uri $alertsUri -Max $Top
+    $alerts = Get-GraphPage -Uri $alertsUri -Max $Top
 }
 catch {
     $msg = $_.Exception.Message
     if ($msg -match '403|Forbidden') {
+        if (-not $hasAlertScope) {
+            Write-Error ('Graph returned 403 and SecurityAlert.Read.All is not in your token. Reconnect with: Connect-MgGraph -Scopes "SecurityAlert.Read.All". Detail: {0}' -f $msg)
+        }
         Write-Error ("Graph returned 403. Your token has the scope, so this is a ROLE problem: activate Global Reader / Security Reader in PIM (Entra ID > Privileged Identity Management > My roles), wait a minute, then Disconnect-MgGraph, Connect-MgGraph and retry. Detail: {0}" -f $msg)
     }
     throw
@@ -118,7 +123,7 @@ else {
             Title       = $_.title
             Category    = $_.category
             Source      = $_.serviceSource
-            User        = ($_.evidence | ForEach-Object { if ($_.ContainsKey('userAccount') -and $_.userAccount) { $_.userAccount.userPrincipalName } } | Where-Object { $_ } | Select-Object -First 1)
+            User        = ($_.evidence | ForEach-Object { if ($_ -and $_.ContainsKey('userAccount') -and $_.userAccount) { $_.userAccount.userPrincipalName } } | Where-Object { $_ } | Select-Object -First 1)
             AlertId     = $_.id
             IncidentId  = $_.incidentId
         }
@@ -142,7 +147,7 @@ if ($IncludeIncidents) {
     $incUri = "/v1.0/security/incidents?`$filter=createdDateTime ge $since&`$orderby=createdDateTime desc&`$top=$pageSize"
     Write-Host ''
     Write-Host ('Fetching incidents since {0}...' -f $since) -ForegroundColor Cyan
-    $incidents = Get-GraphPages -Uri $incUri -Max $Top
+    $incidents = Get-GraphPage -Uri $incUri -Max $Top
     if ($incidents.Count -eq 0) {
         Write-Host ('No incidents in the last {0} day(s).' -f $Days) -ForegroundColor Green
     }

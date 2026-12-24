@@ -90,7 +90,16 @@ Connect-MgGraph -Scopes "SecurityAlert.Read.All","SecurityIncident.Read.All"
 
 Needs the scopes above **and** a security role on the signed-in user
 (Security Reader, Compliance Administrator, or Global Reader — PIM roles
-must be activated *before* connecting).
+must be activated _before_ connecting).
+
+## Running the tests
+
+The tests need [Pester](https://pester.dev) 5 and PowerShell 7. They stand in
+for the Graph SDK, so they need no module, sign-in or network:
+
+```powershell
+Invoke-Pester ./tests
+```
 
 ## Requirements
 

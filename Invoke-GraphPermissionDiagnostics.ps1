@@ -49,6 +49,10 @@
 #>
 #Requires -Version 5.1
 [CmdletBinding()]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingWriteHost', '', Justification = 'Coloured output for the person running it')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSAvoidUsingPositionalParameters', '', Justification = 'Write-Result reads better as level, area, message')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSReviewUnusedParameter', '', Justification = 'Method is read inside Test-TargetedCall')]
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseSingularNouns', '', Justification = 'Each function checks several')]
 param(
     [string]$Cmdlet,
     [string]$Uri,
@@ -440,10 +444,14 @@ function Test-PermissionProbes {
 
     $denied = @($rows | Where-Object { $_.Result -eq '403' })
     $okCount = @($rows | Where-Object { $_.Result -eq 'OK' }).Count
-    if ($denied.Count -eq 0) {
+    $broken = @($rows | Where-Object { $_.Result -eq '401' -or $_.Result -eq 'ERR' })
+    if ($broken.Count -gt 0) {
+        Write-Result WARN 'Probes' ('{0} probe(s) failed for another reason: {1}' -f $broken.Count, (($broken | Select-Object -ExpandProperty Probe) -join ', ')) -Fix 'See the Note column above; a 401 is fixed in layers 1-3.'
+    }
+    if ($denied.Count -eq 0 -and $broken.Count -eq 0) {
         Write-Result PASS 'Probes' ('{0}/{1} probes succeeded, no 403s.' -f $okCount, $rows.Count)
     }
-    else {
+    elseif ($denied.Count -gt 0) {
         Write-Result FAIL 'Probes' ('{0} probe(s) denied with 403: {1}' -f $denied.Count, (($denied | Select-Object -ExpandProperty Probe) -join ', '))
     }
 }
