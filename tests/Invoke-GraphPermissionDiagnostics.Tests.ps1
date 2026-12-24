@@ -120,6 +120,21 @@ Describe 'Invoke-GraphPermissionDiagnostics' {
             Get-Report | Should -Match '\[PASS\] Probes: 12/12 probes succeeded'
         }
 
+        It 'does not pass when probes failed with something other than 403' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Uri -like '*/groups*' } { throw '401 (Unauthorized)' }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Uri -like '*signIns*' } { throw 'No such host is known' }
+
+            $report = Get-Report
+            $report | Should -Match '\[WARN\] Probes: 2 probe\(s\) failed for another reason: List groups, Sign-in logs'
+            $report | Should -Not -Match '\[PASS\] Probes'
+        }
+
+        It 'still passes when a resource is only not found' {
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Uri -like '*signIns*' } { throw '404 (Not Found)' }
+
+            Get-Report | Should -Match '\[PASS\] Probes: 11/12 probes succeeded'
+        }
+
         It 'suggests the scopes that are missing, and not one that is already in the token' {
             Mock Get-MgContext { Get-FakeContext -Scope 'User.Read', 'AuditLog.Read.All' }
             Mock Invoke-MgGraphRequest -ParameterFilter { $Uri -match 'users\?|groups\?|signIns' } { throw '403 (Forbidden)' }
