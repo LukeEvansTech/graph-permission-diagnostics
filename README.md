@@ -90,7 +90,7 @@ Connect-MgGraph -Scopes "SecurityAlert.Read.All","SecurityIncident.Read.All"
 
 Needs the scopes above **and** a security role on the signed-in user
 (Security Reader, Compliance Administrator, or Global Reader — PIM roles
-must be activated *before* connecting).
+must be activated _before_ connecting).
 
 ## Running the tests
 
