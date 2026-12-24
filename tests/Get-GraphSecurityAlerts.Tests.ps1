@@ -121,6 +121,13 @@ Describe 'Get-GraphSecurityAlerts' {
             (Import-Csv $csv).User | Should -Be 'first@contoso.com'
         }
 
+        It 'copes with an alert that has no evidence' {
+            Mock Invoke-MgGraphRequest { $alert = Get-FakeAlert 'a'; $alert.evidence = $null; @{ value = @($alert) } }
+            $null = Invoke-AlertScript @{ CsvPath = $csv }
+
+            (Import-Csv $csv).AlertId | Should -Be 'a'
+        }
+
         It 'counts alerts by severity' {
             Mock Invoke-MgGraphRequest { @{ value = @((Get-FakeAlert 'a' 'low'), (Get-FakeAlert 'b' 'high'), (Get-FakeAlert 'c' 'high')) } }
 

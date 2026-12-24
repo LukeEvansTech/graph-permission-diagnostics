@@ -122,7 +122,7 @@ else {
             Title       = $_.title
             Category    = $_.category
             Source      = $_.serviceSource
-            User        = ($_.evidence | ForEach-Object { if ($_.ContainsKey('userAccount') -and $_.userAccount) { $_.userAccount.userPrincipalName } } | Where-Object { $_ } | Select-Object -First 1)
+            User        = ($_.evidence | ForEach-Object { if ($_ -and $_.ContainsKey('userAccount') -and $_.userAccount) { $_.userAccount.userPrincipalName } } | Where-Object { $_ } | Select-Object -First 1)
             AlertId     = $_.id
             IncidentId  = $_.incidentId
         }
