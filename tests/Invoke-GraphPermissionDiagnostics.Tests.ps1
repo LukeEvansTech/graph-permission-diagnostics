@@ -10,6 +10,12 @@ BeforeAll {
     $script = Join-Path $TestDrive 'diagnostics.ps1'
     Set-Content -Path $script -Value $source.Replace($network.Extent.Text, 'function Test-Connectivity { }')
 
+    # The two functions that clean text, for the tests that call them directly.
+    foreach ($name in 'Hide-UrlUserInfo', 'Get-FailureKind') {
+        $function = $ast.Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq $name }, $true)
+        . ([scriptblock]::Create($function.Extent.Text))
+    }
+
     # Stand-ins for Microsoft.Graph.Authentication.
     function Get-MgContext { }
     function Invoke-MgGraphRequest { param([string]$Method, [string]$Uri) }
@@ -25,11 +31,17 @@ BeforeAll {
         [pscustomobject]@{ Name = "Microsoft.Graph.$Name"; Version = $Version }
     }
 
+    # A made-up proxy address with user info, joined here so that no file holds one.
+    function Get-FakeProxyUrl {
+        param([string]$Word = ('example-' + 'password'))
+        'http://{0}:{1}@proxy.example.com:8080' -f 'user', $Word
+    }
+
     # Runs the script and returns the report it writes.
     function Get-Report {
-        param([hashtable]$Option = @{})
+        param([hashtable]$Option = @{}, [string]$Copy = $script)
         $path = Join-Path $TestDrive "$([guid]::NewGuid()).txt"
-        & $script -ReportPath $path @Option 6> $null
+        & $Copy -ReportPath $path @Option 6> $null
         Get-Content -Path $path -Raw
     }
 }
@@ -50,6 +62,62 @@ Describe 'Invoke-GraphPermissionDiagnostics' {
 
         Should -Invoke Invoke-MgGraphRequest -ParameterFilter { $Method -eq 'GET' }
         Should -Invoke Invoke-MgGraphRequest -Times 0 -Exactly -ParameterFilter { $Method -ne 'GET' }
+    }
+
+    Context 'URLs in the output' {
+        It 'shows a proxy as scheme, host and port' {
+            # The system proxy is read once per process, so give a copy its own.
+            $copy = Join-Path $TestDrive 'diagnostics-proxy.ps1'
+            $source = Get-Content -Path $script -Raw
+            Set-Content -Path $copy -Value $source.Replace('[System.Net.WebRequest]::GetSystemWebProxy()', "[System.Net.WebProxy]::new('$(Get-FakeProxyUrl)')")
+
+            $report = Get-Report @{ SkipProbes = $true } -Copy $copy
+            $report | Should -Match '\[WARN\] Proxy: Traffic to graph\.microsoft\.com routes via proxy http://proxy\.example\.com:8080\r?\n'
+            $report | Should -Match 'WARN  Proxy: Traffic to graph\.microsoft\.com routes via proxy http://proxy\.example\.com:8080\r?\n'
+            $report | Should -Not -Match 'example-password'
+        }
+
+        It 'prints an error text without user info, on the console and in the report' {
+            $message = "Proxy '$(Get-FakeProxyUrl)/' refused someone@contoso.com"
+            Mock Invoke-MgGraphRequest { throw $message }
+            $expected = [regex]::Escape("GET /me failed: Proxy 'http://proxy.example.com:8080/' refused someone@contoso.com")
+
+            Get-Report @{ SkipProbes = $true } | Should -Match $expected
+            (& $script -SkipProbes 6>&1) -join "`n" | Should -Match $expected
+        }
+
+        It 'returns failure text without user info' {
+            try { throw "First $(Get-FakeProxyUrl)" } catch { $record = $_ }
+            $record.ErrorDetails = [System.Management.Automation.ErrorDetails]::new("second $(Get-FakeProxyUrl)/")
+
+            (Get-FailureKind $record).Text | Should -Be 'First http://proxy.example.com:8080 second http://proxy.example.com:8080/'
+        }
+
+        It 'removes user info that contains <Word>' -ForEach @(
+            @{ Word = '2026-example' }
+            @{ Word = 'two words' }
+            @{ Word = 'a/b' }
+            @{ Word = 'a#b' }
+            @{ Word = 'a@b' }
+            @{ Word = "it's" }
+        ) {
+            $text = "Proxy '{0}/' refused someone@contoso.com, then {0} did"
+
+            Hide-UrlUserInfo ($text -f (Get-FakeProxyUrl $Word)) | Should -Be ($text -f 'http://proxy.example.com:8080')
+        }
+
+        It 'does not change <Text>' -ForEach @(
+            @{ Text = 'Account   : someone@contoso.com' }
+            @{ Text = 'Sign in as user@host first' }
+            @{ Text = 'GET https://graph.microsoft.com/v1.0/users/someone@contoso.com failed' }
+            @{ Text = 'GET https://graph.microsoft.com:443/v1.0/users/someone@contoso.com failed' }
+            @{ Text = 'https://graph.microsoft.com?user=someone@contoso.com' }
+            @{ Text = 'Cannot reach https://proxy.example.com:8080 as someone@contoso.com' }
+            @{ Text = 'Cannot reach https://proxy.example.com:8080. Ask someone@contoso.com' }
+            @{ Text = '{"url":"https://graph.microsoft.com","user":"someone@contoso.com"}' }
+        ) {
+            Hide-UrlUserInfo $Text | Should -Be $Text
+        }
     }
 
     Context 'Modules' {

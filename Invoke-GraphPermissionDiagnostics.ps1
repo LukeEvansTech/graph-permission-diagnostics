@@ -74,8 +74,22 @@ $script:MissingScopes = New-Object System.Collections.ArrayList
 
 #region Output helpers ------------------------------------------------------
 
+function Hide-UrlUserInfo {
+    # Removes the user-info part (user:password@) from every URL in the text.
+    # An "@" outside a URL, or in a URL's path or query, is left alone.
+    param([string]$Text)
+    # Usual form: no whitespace, quote or separator before the "@".
+    $plain = '[^\s/?#"''<>,;@]*'
+    # Unescaped form: any character after the colon. It must not start like a
+    # port, because the "@" is then later text: "https://host:443 for me@x".
+    $port = '\d{1,5}(?:[\s/?#"''<>\\]|[.,;:)\]}]+(?:\s|$)|$)'
+    $unescaped = '[^\s/?#"<>:\[@]*:(?!\s|' + $port + ')[^\r\n@]*'
+    return $Text -replace ('(?<=\w://)(?:' + $plain + '|' + $unescaped + ')@(?:' + $plain + '@)*'), ''
+}
+
 function Write-Line {
     param([string]$Text, [ConsoleColor]$Color = 'Gray')
+    $Text = Hide-UrlUserInfo $Text
     Write-Host $Text -ForegroundColor $Color
     [void]$script:ReportLines.Add($Text)
 }
@@ -169,6 +183,9 @@ function Get-FailureKind {
     if ($ErrorRecord.ErrorDetails -and $ErrorRecord.ErrorDetails.Message) {
         $text = $text + ' ' + $ErrorRecord.ErrorDetails.Message
     }
+    # Here as well as in Write-Line: the probe table wraps this text, and a URL
+    # split over two lines is no longer recognised.
+    $text = Hide-UrlUserInfo $text
     $kind = 'Other'
     if ($text -match '\b401\b|Unauthorized|InvalidAuthenticationToken') { $kind = 'Unauthorized' }
     elseif ($text -match '\b403\b|Forbidden|Authorization_RequestDenied|Insufficient privileges') { $kind = 'Forbidden' }
@@ -239,7 +256,8 @@ function Test-Environment {
         $graphUri = [uri]'https://graph.microsoft.com'
         $via = $proxy.GetProxy($graphUri)
         if ($via -and $via.Host -ne $graphUri.Host) {
-            Write-Result WARN 'Proxy' ('Traffic to graph.microsoft.com routes via proxy {0}' -f $via) 'If sign-in or Graph calls hang/fail, check the proxy allows login.microsoftonline.com and graph.microsoft.com and that authentication to the proxy works.'
+            $viaText = '{0}://{1}:{2}' -f $via.Scheme, $via.Host, $via.Port
+            Write-Result WARN 'Proxy' ('Traffic to graph.microsoft.com routes via proxy {0}' -f $viaText) 'If sign-in or Graph calls hang/fail, check the proxy allows login.microsoftonline.com and graph.microsoft.com and that authentication to the proxy works.'
         }
         else {
             Write-Result PASS 'Proxy' 'No system proxy in the path to graph.microsoft.com'

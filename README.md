@@ -68,6 +68,9 @@ work standalone and it tells you how to connect for the rest.
   Disconnect-MgGraph; Connect-MgGraph -Scopes "Group.Read.All", "User.Read.All"
   ```
 
+- A proxy is shown as scheme, host and port, and a URL in any line is printed
+  without its user-info part.
+
 Rule of thumb: 401s are fixed in layers 1–3 (TLS, clock, stale token);
 403s are fixed in layers 4–6 (missing scope, missing consent, or the user
 also needs an Entra admin role).
