@@ -45,12 +45,17 @@ Connect-MgGraph -Scopes "User.Read"
 # Diagnose a raw Graph URI instead
 .\Invoke-GraphPermissionDiagnostics.ps1 -Uri '/auditLogs/signIns'
 
-# Save a shareable text report
+# Save a text report for review
 .\Invoke-GraphPermissionDiagnostics.ps1 -ReportPath .\graph-diag.txt
 
 # Environment/token checks only, skip the live probe battery
 .\Invoke-GraphPermissionDiagnostics.ps1 -SkipProbes
 ```
+
+**Upgrading?** New reports show only the proxy scheme, host and port, and
+omit user info from URLs. Updating the script leaves earlier files unchanged.
+Review older saved and shared copies, and regenerate and replace them as
+needed. Check each new report before sharing it.
 
 No Graph session yet? It still runs — layers 1–2 (environment, connectivity)
 work standalone and it tells you how to connect for the rest.
