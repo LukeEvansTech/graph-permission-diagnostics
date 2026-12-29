@@ -67,11 +67,16 @@ if (-not $hasAlertScope) {
 }
 
 function Get-GraphPage {
-    # Follows @odata.nextLink until $Max items are collected.
+    # Follows @odata.nextLink until $Max items are collected. Throws when a link comes back,
+    # because following it again would loop or return the same items twice.
     param([string]$Uri, [int]$Max)
     $items = New-Object System.Collections.ArrayList
+    $requested = New-Object 'System.Collections.Generic.HashSet[string]'
     $next = $Uri
     while ($next -and $items.Count -lt $Max) {
+        if (-not $requested.Add($next)) {
+            throw 'The list is incomplete: Graph returned a link to a page that was already read. Run the script again.'
+        }
         $resp = Invoke-MgGraphRequest -Method GET -Uri $next -ErrorAction Stop
         if ($resp.value) {
             foreach ($v in $resp.value) {
