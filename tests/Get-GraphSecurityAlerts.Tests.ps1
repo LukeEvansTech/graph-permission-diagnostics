@@ -107,6 +107,57 @@ Describe 'Get-GraphSecurityAlerts' {
         }
     }
 
+    Context 'Repeated pages' {
+        BeforeEach {
+            # Page 1 links to page 2, and page 2 links to $Link. Page 3 links back to page 2.
+            function Use-FakePage {
+                param([int]$Rows, [string]$Link)
+                $first = @{ value = @('a', 'bb' | Select-Object -First $Rows | ForEach-Object { Get-FakeAlert $_ }); '@odata.nextLink' = 'https://next/2' }
+                $second = @{ value = @('ccc', 'dddd' | Select-Object -First $Rows | ForEach-Object { Get-FakeAlert $_ }); '@odata.nextLink' = $Link }
+                $third = @{ value = @(Get-FakeAlert 'eeeee'); '@odata.nextLink' = 'https://next/2' }
+                Mock Invoke-MgGraphRequest { $first }.GetNewClosure()
+                Mock Invoke-MgGraphRequest -ParameterFilter { $Uri -eq 'https://next/2' } { $second }.GetNewClosure()
+                Mock Invoke-MgGraphRequest -ParameterFilter { $Uri -eq 'https://next/3' } { $third }.GetNewClosure()
+            }
+        }
+
+        It 'stops when <Case>, with <Rows> rows a page' -ForEach @(
+            @{ Case = 'a page links to itself'; Rows = 0; Link = 'https://next/2'; Third = 0 }
+            @{ Case = 'a page links to itself'; Rows = 2; Link = 'https://next/2'; Third = 0 }
+            @{ Case = 'two pages link to each other'; Rows = 0; Link = 'https://next/3'; Third = 1 }
+            @{ Case = 'two pages link to each other'; Rows = 2; Link = 'https://next/3'; Third = 1 }
+        ) {
+            Use-FakePage -Rows $Rows -Link $Link
+
+            { Invoke-AlertScript @{ CsvPath = $csv; Top = 20 } } | Should -Throw 'The list is incomplete*'
+            Test-Path $csv | Should -BeFalse
+            Should -Invoke Invoke-MgGraphRequest -Times (2 + $Third) -Exactly
+            Should -Invoke Invoke-MgGraphRequest -Times 1 -Exactly -ParameterFilter { $Uri -eq 'https://next/2' }
+        }
+
+        It 'does not follow a repeated link once -Top is reached' {
+            Use-FakePage -Rows 2 -Link 'https://next/2'
+            $null = Invoke-AlertScript @{ CsvPath = $csv; Top = 4 }
+
+            (Import-Csv $csv).AlertId | Should -Be @('a', 'bb', 'ccc', 'dddd')
+        }
+
+        It 'accepts an empty page that links to a new page' {
+            Use-FakePage -Rows 0 -Link 'https://next/3'
+            $null = Invoke-AlertScript @{ CsvPath = $csv; Top = 1 }
+
+            (Import-Csv $csv).AlertId | Should -Be 'eeeee'
+        }
+
+        It 'stops for incidents too' {
+            Mock Invoke-MgGraphRequest { @{ value = @() } }
+            Mock Invoke-MgGraphRequest -ParameterFilter { $Uri -like '*incidents*' } { @{ value = @(); '@odata.nextLink' = 'https://incidents/2' } }
+
+            { Invoke-AlertScript @{ IncludeIncidents = $true } } | Should -Throw 'The list is incomplete*'
+            Should -Invoke Invoke-MgGraphRequest -Times 2 -Exactly -ParameterFilter { $Uri -like '*incidents*' }
+        }
+    }
+
     Context 'Output' {
         It 'reports the first user named in the evidence' {
             $evidence = @(
